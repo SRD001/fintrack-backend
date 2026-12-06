@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FinTrack Graph & Sentiment Analyzer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen p-6">
+  <div class="max-w-6xl mx-auto">
+    <!-- Header -->
+    <header class="flex flex-wrap justify-between items-center gap-4 pb-4 mb-6 border-b border-slate-200">
+      <div>
+        <h1 class="text-2xl font-bold">FinTrack Graph & Sentiment Analyzer</h1>
+        <p class="text-xs text-slate-500 mt-1">Live NSE Market Feed • VADER NLP Sentiment • NetworkX Sector Ripple Model</p>
+      </div>
+      <div class="bg-blue-50 text-blue-700 px-4 py-2 rounded-lg text-sm font-medium">
+        Demo Cash: <strong id="cashBalance">₹1000.00</strong>
+      </div>
+    </header>
+
+    <!-- Search & Quick Tickers -->
+    <div class="mb-6">
+      <form id="searchForm" class="flex gap-2 max-w-lg">
+        <input id="symbolInput" type="text" value="RELIANCE.NS" placeholder="Enter NSE symbol (e.g., RELIANCE.NS)"
+          class="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-sm uppercase" />
+        <button type="submit" id="analyzeBtn"
+          class="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg text-sm font-semibold">
+          Analyze Live
+        </button>
+      </form>
+      <div class="flex flex-wrap gap-2 mt-3" id="quickChips"></div>
+    </div>
+
+    <div id="errorBox" class="hidden bg-red-100 text-red-800 p-3 rounded-lg mb-4 text-sm"></div>
+
+    <!-- Dashboard Content -->
+    <div id="dashboard" class="hidden space-y-6">
+      <!-- Top 4 Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-xs font-semibold text-slate-500 uppercase" id="priceLabel">Current Price</div>
+          <div class="text-2xl font-bold my-1" id="currentPrice">₹0.00</div>
+          <div class="text-xs font-semibold" id="changePct">7D Change: 0%</div>
+        </div>
+
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-xs font-semibold text-slate-500 uppercase">News Sentiment Signal</div>
+          <div class="text-2xl font-bold my-1" id="signalText">NEUTRAL</div>
+          <div class="text-xs text-slate-500" id="sentimentScore">VADER Score: 0.0</div>
+        </div>
+
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-xs font-semibold text-slate-500 uppercase">7-Day Estimated Target</div>
+          <div class="text-2xl font-bold my-1" id="predictedPrice">₹0.00</div>
+          <div class="text-xs font-semibold" id="predictedPct">Projected: 0%</div>
+        </div>
+
+        <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+          <div class="text-xs font-semibold text-slate-500 uppercase">Live Demo Execution</div>
+          <div class="flex gap-2 mt-2">
+            <input id="tradeQty" type="number" min="1" value="1" class="w-16 px-2 py-1 border border-slate-300 rounded text-sm" />
+            <button onclick="executeTrade('BUY')" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-xs font-bold">BUY</button>
+            <button onclick="executeTrade('SELL')" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1 rounded text-xs font-bold">SELL</button>
+          </div>
+          <div class="text-xs text-slate-500 mt-1" id="estCost">Est. Cost: ₹0.00</div>
+          <div class="text-xs text-blue-700 font-medium mt-1" id="tradeMsg"></div>
+        </div>
+      </div>
+
+      <!-- Visual Price Chart & Interactive Graph Topology -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div class="bg-white p-5 rounded-xl border border-slate-200">
+          <h2 class="text-base font-bold">7-Day Price Trend & Forecast Projection</h2>
+          <p class="text-xs text-slate-500 mb-3">Historical close prices with sentiment-adjusted 7D target</p>
+          <div class="h-60">
+            <canvas id="priceChart"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-white p-5 rounded-xl border border-slate-200">
+          <h2 class="text-base font-bold">NetworkX Correlation Topology</h2>
+          <p class="text-xs text-slate-500 mb-2">Interactive graph of sector peers (click a connected node to inspect)</p>
+          <div id="networkGraph" class="h-60 border border-slate-100 rounded-lg bg-slate-50"></div>
+        </div>
+      </div>
+
+      <!-- Graph Connections Table & Portfolio -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div class="bg-white p-5 rounded-xl border border-slate-200">
+          <h2 class="text-base font-bold">Graph-Theory Sector Ripple Impact</h2>
+          <p class="text-xs text-slate-500 mt-1">Weighted edge propagation across connected stocks:</p>
+          <div id="graphList" class="space-y-2 mt-3"></div>
+        </div>
+
+        <div class="bg-white p-5 rounded-xl border border-slate-200">
+          <h2 class="text-base font-bold">Demo Portfolio & Execution Log</h2>
+          <div class="mt-3">
+            <span class="text-xs font-semibold text-slate-600">Active Holdings:</span>
+            <div id="holdingsList" class="flex flex-wrap gap-2 mt-1 text-xs text-slate-500">None yet.</div>
+          </div>
+          <div class="mt-4">
+            <span class="text-xs font-semibold text-slate-600">Recent Orders:</span>
+            <ul id="ordersList" class="mt-1 divide-y divide-slate-100 text-xs text-slate-600"></ul>
+          </div>
+        </div>
+      </div>
+
+      <!-- News Feed -->
+      <div class="bg-white p-5 rounded-xl border border-slate-200">
+        <h2 class="text-base font-bold mb-3">Live Google News Feed & NLP Sentiment Scores</h2>
+        <div id="newsList" class="space-y-2"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = "http://127.0.0.1:8000/api";
+    const TICKERS = ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "TATASTEEL.NS", "ONGC.NS"];
+    let currentData = null;
+    let chartInstance = null;
+    let networkInstance = null;
+
+    const chipsDiv = document.getElementById("quickChips");
+    TICKERS.forEach(t => {
+      const btn = document.createElement("button");
+      btn.textContent = t;
+      btn.className = "px-3 py-1 rounded-full text-xs font-semibold bg-slate-200 hover:bg-slate-800 hover:text-white transition";
+      btn.onclick = () => {
+        document.getElementById("symbolInput").value = t;
+        analyzeSymbol(t);
+      };
+      chipsDiv.appendChild(btn);
+    });
+
+    document.getElementById("searchForm").onsubmit = (e) => {
+      e.preventDefault();
+      analyzeSymbol(document.getElementById("symbolInput").value);
+    };
+
+    document.getElementById("tradeQty").oninput = updateEstCost;
+
+    function updateEstCost() {
+      if (!currentData) return;
+      const qty = Number(document.getElementById("tradeQty").value || 1);
+      document.getElementById("estCost").textContent = `Est. Cost: ₹${(currentData.current_price * qty).toFixed(2)}`;
+    }
+
+    async function analyzeSymbol(sym) {
+      const btn = document.getElementById("analyzeBtn");
+      const errBox = document.getElementById("errorBox");
+      btn.textContent = "Analyzing...";
+      errBox.classList.add("hidden");
+      document.getElementById("tradeMsg").textContent = "";
+
+      try {
+        const res = await fetch(`${API_BASE}/analyze/${sym.trim()}`);
+        const data = await res.json();
+        if (data.error) {
+          errBox.textContent = data.error;
+          errBox.classList.remove("hidden");
+          document.getElementById("dashboard").classList.add("hidden");
+        } else {
+          currentData = data;
+          renderDashboard(data);
+        }
+      } catch {
+        errBox.textContent = "Cannot reach FastAPI backend on http://127.0.0.1:8000";
+        errBox.classList.remove("hidden");
+      }
+      btn.textContent = "Analyze Live";
+    }
+
+    function renderPriceChart(d) {
+      const ctx = document.getElementById("priceChart").getContext("2d");
+      if (chartInstance) chartInstance.destroy();
+
+      const labels = [...d.history.dates, "7D Target"];
+      const actualSeries = [...d.history.prices, null];
+      const forecastSeries = new Array(d.history.prices.length - 1).fill(null);
+      forecastSeries.push(d.current_price, d.predicted_7d_price);
+
+      chartInstance = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Actual Close (₹)",
+              data: actualSeries,
+              borderColor: "#2563eb",
+              backgroundColor: "rgba(37, 99, 235, 0.1)",
+              tension: 0.3,
+              fill: true
+            },
+            {
+              label: "Projected Target (₹)",
+              data: forecastSeries,
+              borderColor: d.predicted_change_pct >= 0 ? "#16a34a" : "#dc2626",
+              borderDash: [5, 5],
+              tension: 0.3
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { boxWidth: 12, font: { size: 11 } } } }
+        }
+      });
+    }
+
+    function renderNetworkGraph(d) {
+      const container = document.getElementById("networkGraph");
+      const nodes = [
+        {
+          id: d.symbol,
+          label: `${d.symbol}\n(₹${d.current_price})`,
+          color: { background: "#2563eb", border: "#1d4ed8" },
+          font: { color: "#ffffff", bold: true }
+        }
+      ];
+      const edges = [];
+
+      d.graph_connections.forEach(conn => {
+        const isPos = conn.estimated_ripple_pct >= 0;
+        nodes.push({
+          id: conn.symbol,
+          label: `${conn.symbol}\n(${isPos ? "+" : ""}${conn.estimated_ripple_pct}%)`,
+          color: {
+            background: isPos ? "#dcfce7" : "#fee2e2",
+            border: isPos ? "#16a34a" : "#dc2626"
+          },
+          font: { color: "#0f172a" }
+        });
+        edges.push({
+          from: d.symbol,
+          to: conn.symbol,
+          label: `w=${conn.correlation_weight}`,
+          font: { size: 10, align: "middle" },
+          color: { color: "#94a3b8" }
+        });
+      });
+
+      const networkData = {
+        nodes: new vis.DataSet(nodes),
+        edges: new vis.DataSet(edges)
+      };
+      const options = {
+        physics: { stabilization: true },
+        nodes: { shape: "box", margin: 10, borderWidth: 2 }
+      };
+
+      if (networkInstance) networkInstance.destroy();
+      networkInstance = new vis.Network(container, networkData, options);
+      networkInstance.on("click", (params) => {
+        if (params.nodes.length > 0 && params.nodes[0] !== d.symbol) {
+          const clicked = params.nodes[0];
+          document.getElementById("symbolInput").value = clicked;
+          analyzeSymbol(clicked);
+        }
+      });
+    }
+
+    function renderDashboard(d) {
+      document.getElementById("dashboard").classList.remove("hidden");
+      document.getElementById("priceLabel").textContent = `Current Price (${d.symbol})`;
+      document.getElementById("currentPrice").textContent = `₹${d.current_price}`;
+
+      const chgEl = document.getElementById("changePct");
+      chgEl.textContent = `7D Change: ${d["7d_change_pct"] >= 0 ? "+" : ""}${d["7d_change_pct"]}%`;
+      chgEl.className = `text-xs font-semibold ${d["7d_change_pct"] >= 0 ? "text-green-600" : "text-red-600"}`;
+
+      const sigEl = document.getElementById("signalText");
+      sigEl.textContent = d.signal;
+      sigEl.className = `text-2xl font-bold my-1 ${d.signal === "BULLISH" ? "text-green-600" : d.signal === "BEARISH" ? "text-red-600" : "text-yellow-600"}`;
+      document.getElementById("sentimentScore").textContent = `VADER Compound Score: ${d.sentiment_score}`;
+
+      document.getElementById("predictedPrice").textContent = `₹${d.predicted_7d_price}`;
+      const predEl = document.getElementById("predictedPct");
+      predEl.textContent = `Projected Move: ${d.predicted_change_pct >= 0 ? "+" : ""}${d.predicted_change_pct}%`;
+      predEl.className = `text-xs font-semibold ${d.predicted_change_pct >= 0 ? "text-green-600" : "text-red-600"}`;
+
+      updateEstCost();
+      if (d.history) renderPriceChart(d);
+      renderNetworkGraph(d);
+
+      const graphDiv = document.getElementById("graphList");
+      graphDiv.innerHTML = d.graph_connections.length === 0
+        ? `<p class="text-xs text-slate-400">No graph edges mapped for this ticker yet.</p>`
+        : d.graph_connections.map(n => `
+          <div onclick="document.getElementById('symbolInput').value='${n.symbol}'; analyzeSymbol('${n.symbol}')"
+               class="flex justify-between items-center p-3 rounded-lg bg-slate-50 border border-slate-200 hover:border-blue-400 cursor-pointer">
+            <div>
+              <strong class="text-sm">${n.symbol}</strong>
+              <div class="text-xs text-slate-500">Edge: ${n.relation} (Weight: ${n.correlation_weight})</div>
+            </div>
+            <div class="text-right">
+              <span class="text-sm font-bold ${n.estimated_ripple_pct >= 0 ? "text-green-600" : "text-red-600"}">
+                ${n.estimated_ripple_pct >= 0 ? "+" : ""}${n.estimated_ripple_pct}% Ripple
+              </span>
+              <div class="text-xs text-blue-600">Inspect →</div>
+            </div>
+          </div>
+        `).join("");
+
+      document.getElementById("newsList").innerHTML = d.recent_news.map(item => {
+        const badge = item.sentiment_score > 0
+          ? "bg-green-100 text-green-800"
+          : item.sentiment_score < 0
+          ? "bg-red-100 text-red-800"
+          : "bg-slate-100 text-slate-600";
+        return `
+          <div class="flex justify-between items-center gap-3 p-3 rounded-lg bg-slate-50">
+            <span class="text-sm">${item.title}</span>
+            <span class="px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${badge}">
+              Score: ${item.sentiment_score}
+            </span>
+          </div>`;
+      }).join("");
+    }
+
+    async function executeTrade(action) {
+      if (!currentData) return;
+      const qty = Number(document.getElementById("tradeQty").value || 1);
+      const res = await fetch(`${API_BASE}/trade`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ symbol: currentData.symbol, action, quantity: qty })
+      });
+      const data = await res.json();
+      const msgEl = document.getElementById("tradeMsg");
+      if (data.error) {
+        msgEl.textContent = data.error;
+        msgEl.className = "text-xs text-red-600 font-medium mt-1";
+      } else {
+        msgEl.textContent = `${action} executed: ${qty} × ${currentData.symbol}`;
+        msgEl.className = "text-xs text-blue-700 font-medium mt-1";
+        renderPortfolio(data.portfolio);
+      }
+    }
+
+    function renderPortfolio(p) {
+      document.getElementById("cashBalance").textContent = `₹${p.cash_balance.toFixed(2)}`;
+      const entries = Object.entries(p.holdings).filter(([, q]) => q > 0);
+      document.getElementById("holdingsList").innerHTML = entries.length === 0
+        ? "None yet."
+        : entries.map(([s, q]) => `<span class="bg-green-100 text-green-800 px-2.5 py-1 rounded font-semibold">${s}: ${q} shares</span>`).join("");
+
+      document.getElementById("ordersList").innerHTML = p.trade_history.slice(-4).reverse().map(t => `
+        <li class="py-1.5 flex justify-between">
+          <span>[${t.time}] <strong>${t.action}</strong> ${t.qty} × ${t.symbol}</span>
+          <span>@ ₹{t.price}</span>
+        </li>
+      `).join("");
+    }
+
+    fetch(`${API_BASE}/portfolio`).then(r => r.json()).then(renderPortfolio);
+    analyzeSymbol("RELIANCE.NS");
+  </script>
+</body>
+</html>
