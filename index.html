@@ -167,7 +167,7 @@
           renderDashboard(data);
         }
       } catch {
-        errBox.textContent = "Cannot reach FastAPI backend on http://127.0.0.1:8000";
+        errBox.textContent = "Cannot reach FastAPI backend server";
         errBox.classList.remove("hidden");
       }
       btn.textContent = "Analyze Live";
@@ -352,7 +352,7 @@
       document.getElementById("ordersList").innerHTML = p.trade_history.slice(-4).reverse().map(t => `
         <li class="py-1.5 flex justify-between">
           <span>[${t.time}] <strong>${t.action}</strong> ${t.qty} × ${t.symbol}</span>
-          <span>@ ₹{t.price}</span>
+          <span>@ ₹${t.price}</span>
         </li>
       `).join("");
     }
