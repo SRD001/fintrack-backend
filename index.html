@@ -170,34 +170,9 @@
           currentData = data;
           renderDashboard(data);
         }
-      } async function analyzeSymbol(sym) {
-      const btn = document.getElementById("analyzeBtn");
-      const errBox = document.getElementById("errorBox");
-      btn.textContent = "Analyzing...";
-      errBox.classList.add("hidden");
-      document.getElementById("tradeMsg").textContent = "";
-
-      try {
-        const res = await fetch(`${API_BASE}/analyze/${sym.trim()}`);
-        const rawText = await res.text();
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}: ${rawText.slice(0, 150)}`);
-        }
-        const data = JSON.parse(rawText);
-        if (data.error) {
-          errBox.textContent = data.error;
-          errBox.classList.remove("hidden");
-          document.getElementById("dashboard").classList.add("hidden");
-        } else {
-          currentData = data;
-          renderDashboard(data);
-        }
       } catch (err) {
         errBox.textContent = `Backend Error: ${err.message}`;
         errBox.classList.remove("hidden");
-      }
-      btn.textContent = "Analyze Live";
-    }
       }
       btn.textContent = "Analyze Live";
     }
