@@ -143,7 +143,12 @@
     document.getElementById("tradeQty").oninput = updateEstCost;
 
     function updateEstCost() {
-     async function analyzeSymbol(sym) {
+      if (!currentData) return;
+      const qty = Number(document.getElementById("tradeQty").value || 1);
+      document.getElementById("estCost").textContent = `Est. Cost: ₹${(currentData.current_price * qty).toFixed(2)}`;
+    }
+
+    async function analyzeSymbol(sym) {
       const btn = document.getElementById("analyzeBtn");
       const errBox = document.getElementById("errorBox");
       btn.textContent = "Analyzing...";
@@ -167,13 +172,6 @@
         }
       } catch (err) {
         errBox.textContent = `Backend Error: ${err.message}`;
-        errBox.classList.remove("hidden");
-      }
-      btn.textContent = "Analyze Live";
-    }
-        }
-      } catch {
-        errBox.textContent = "Cannot reach FastAPI backend server";
         errBox.classList.remove("hidden");
       }
       btn.textContent = "Analyze Live";
