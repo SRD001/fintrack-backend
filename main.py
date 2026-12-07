@@ -1,3 +1,4 @@
+import math
 import os
 import traceback
 import urllib.parse
@@ -76,7 +77,6 @@ class TradeOrder(BaseModel):
 def score_headline(text: str) -> float:
     if sia is not None:
         return sia.polarity_scores(text)["compound"]
-    # Lightweight fallback scorer if VADER lexicon download is blocked
     pos_words = {"surge", "gain", "rise", "profit", "growth", "bullish", "up", "high", "buy", "strong", "beat"}
     neg_words = {"drop", "fall", "loss", "decline", "bearish", "down", "low", "sell", "weak", "crash", "cut"}
     tokens = {w.strip(".,!?:;\"'()").lower() for w in text.split()}
@@ -84,12 +84,20 @@ def score_headline(text: str) -> float:
     return max(-1.0, min(1.0, round(diff * 0.25, 3)))
 
 def fetch_price_series(symbol: str):
+    """Fetches Yahoo Finance history and strips any NaN values so JSON serialization never fails."""
     try:
         hist = yf.Ticker(symbol).history(period="1mo")
-        if hist is not None and not hist.empty and len(hist) >= 2:
-            dates = [d.strftime("%d %b") for d in hist.index[-7:]]
-            closes = [round(float(p), 2) for p in hist["Close"].tolist()]
-            return dates, closes
+        if hist is not None and not hist.empty and "Close" in hist:
+            clean_close = hist["Close"].dropna()
+            valid_pairs = [
+                (idx.strftime("%d %b"), round(float(val), 2))
+                for idx, val in zip(clean_close.index, clean_close.tolist())
+                if math.isfinite(float(val)) and float(val) > 0
+            ]
+            if len(valid_pairs) >= 2:
+                dates = [d for d, _ in valid_pairs[-7:]]
+                closes = [p for _, p in valid_pairs]
+                return dates, closes
     except Exception:
         pass
 
@@ -118,7 +126,7 @@ def analyze_asset(symbol: str):
         recent_7d = full_closes[-7:]
         current_price = recent_7d[-1]
         prev_price = recent_7d[0]
-        change_pct = round(((current_price - prev_price) / prev_price) * 100, 2)
+        change_pct = round(((current_price - prev_price) / prev_price) * 100, 2) if prev_price else 0.0
 
         clean_name = symbol.replace(".NS", "").replace(".BO", "")
         query = urllib.parse.quote(f"{clean_name} stock news")
