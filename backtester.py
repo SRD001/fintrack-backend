@@ -1,6 +1,5 @@
 import yfinance as yf
 
-# Adaptive model weights (self-updates after backtesting discrepancies)
 MODEL_PARAMS = {
     "momentum_weight": 0.40,
     "sentiment_multiplier": 5.00,
@@ -8,30 +7,29 @@ MODEL_PARAMS = {
     "calibration_note": "Initial baseline weights active"
 }
 
-def run_backtest_and_calibrate(symbol: str, current_sentiment: float) -> dict:
-    """
-    Runs a 30-day rolling direction backtest on historical price action.
-    If directional hit-rate < 60%, automatically recalibrates model weights.
-    """
-    ticker = yf.Ticker(symbol)
-    hist = ticker.history(period="1mo")
+def run_backtest_and_calibrate(symbol: str, current_sentiment: float, preloaded_closes: list = None) -> dict:
+    closes = preloaded_closes
+    if not closes:
+        try:
+            hist = yf.Ticker(symbol).history(period="1mo")
+            closes = [float(p) for p in hist["Close"]] if not hist.empty else []
+        except Exception:
+            closes = []
 
-    if len(hist) < 8:
+    if len(closes) < 6:
         return {
             "symbol": symbol,
             "tested_windows": 0,
             "directional_accuracy_pct": 0.0,
             "cumulative_strategy_return_pct": 0.0,
             "self_updated": False,
-            "active_params": MODEL_PARAMS
+            "active_params": MODEL_PARAMS.copy()
         }
 
-    closes = [float(p) for p in hist["Close"]]
     correct_calls = 0
     total_windows = 0
     strategy_return = 0.0
 
-    # Walk-forward evaluation across historical windows
     for i in range(3, len(closes) - 1):
         prior_momentum = ((closes[i] - closes[i - 3]) / closes[i - 3]) * 100
         predicted_move = (prior_momentum * MODEL_PARAMS["momentum_weight"]) + (
@@ -50,8 +48,7 @@ def run_backtest_and_calibrate(symbol: str, current_sentiment: float) -> dict:
     accuracy = round((correct_calls / total_windows) * 100, 1) if total_windows > 0 else 0.0
     self_updated = False
 
-    # Self-updating feedback loop: adjust weights if historical accuracy lags
-    if accuracy < 60.0 and total_windows >= 5:
+    if accuracy < 60.0 and total_windows >= 4:
         MODEL_PARAMS["momentum_weight"] = round(max(0.15, MODEL_PARAMS["momentum_weight"] - 0.05), 2)
         MODEL_PARAMS["sentiment_multiplier"] = round(min(7.50, MODEL_PARAMS["sentiment_multiplier"] + 0.40), 2)
         MODEL_PARAMS["calibration_note"] = (
