@@ -1,4 +1,5 @@
 import os
+import traceback
 import urllib.parse
 from datetime import datetime, timedelta
 
@@ -14,10 +15,16 @@ from pydantic import BaseModel
 # Configure writable NLTK directory for Render cloud containers
 NLTK_DATA_DIR = "/tmp/nltk_data"
 os.makedirs(NLTK_DATA_DIR, exist_ok=True)
-nltk.data.path.append(NLTK_DATA_DIR)
-nltk.download("vader_lexicon", download_dir=NLTK_DATA_DIR, quiet=True)
+if NLTK_DATA_DIR not in nltk.data.path:
+    nltk.data.path.insert(0, NLTK_DATA_DIR)
 
-from nltk.sentiment.vader import SentimentIntensityAnalyzer
+try:
+    nltk.download("vader_lexicon", download_dir=NLTK_DATA_DIR, quiet=True)
+    from nltk.sentiment.vader import SentimentIntensityAnalyzer
+    sia = SentimentIntensityAnalyzer()
+except Exception:
+    sia = None
+
 from extractor import extract_entities_from_headlines
 from backtester import run_backtest_and_calibrate, MODEL_PARAMS
 
@@ -29,8 +36,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-sia = SentimentIntensityAnalyzer()
 
 market_graph = nx.Graph()
 relationships = [
@@ -44,7 +49,6 @@ relationships = [
 for src, dst, weight, relation in relationships:
     market_graph.add_edge(src, dst, weight=weight, relation=relation)
 
-# Reference fallback prices if cloud IP is temporarily rate-limited by Yahoo
 FALLBACK_PRICES = {
     "RELIANCE.NS": [1365.0, 1358.4, 1361.2, 1349.8, 1344.5, 1338.0, 1341.6],
     "TCS.NS": [4120.0, 4145.5, 4132.0, 4168.4, 4185.0, 4192.5, 4210.0],
@@ -69,8 +73,17 @@ class TradeOrder(BaseModel):
     action: str
     quantity: int
 
+def score_headline(text: str) -> float:
+    if sia is not None:
+        return sia.polarity_scores(text)["compound"]
+    # Lightweight fallback scorer if VADER lexicon download is blocked
+    pos_words = {"surge", "gain", "rise", "profit", "growth", "bullish", "up", "high", "buy", "strong", "beat"}
+    neg_words = {"drop", "fall", "loss", "decline", "bearish", "down", "low", "sell", "weak", "crash", "cut"}
+    tokens = {w.strip(".,!?:;\"'()").lower() for w in text.split()}
+    diff = len(tokens & pos_words) - len(tokens & neg_words)
+    return max(-1.0, min(1.0, round(diff * 0.25, 3)))
+
 def fetch_price_series(symbol: str):
-    """Fetches live Yahoo Finance history with safe fallback if cloud IP is throttled."""
     try:
         hist = yf.Ticker(symbol).history(period="1mo")
         if hist is not None and not hist.empty and len(hist) >= 2:
@@ -107,7 +120,6 @@ def analyze_asset(symbol: str):
         prev_price = recent_7d[0]
         change_pct = round(((current_price - prev_price) / prev_price) * 100, 2)
 
-        # Fetch live Google News RSS headlines
         clean_name = symbol.replace(".NS", "").replace(".BO", "")
         query = urllib.parse.quote(f"{clean_name} stock news")
         rss_url = f"https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en"
@@ -117,7 +129,7 @@ def analyze_asset(symbol: str):
         try:
             feed = feedparser.parse(rss_url)
             for entry in feed.entries[:6]:
-                score = sia.polarity_scores(entry.title)["compound"]
+                score = score_headline(entry.title)
                 total_score += score
                 headlines.append({"title": entry.title, "sentiment_score": round(score, 3)})
         except Exception:
@@ -125,7 +137,6 @@ def analyze_asset(symbol: str):
 
         avg_sentiment = round(total_score / len(headlines), 2) if headlines else 0.0
 
-        # Run backtest & self-calibration safely
         try:
             backtest_report = run_backtest_and_calibrate(symbol, avg_sentiment, preloaded_closes=full_closes)
         except Exception:
@@ -143,7 +154,11 @@ def analyze_asset(symbol: str):
         )
         predicted_price = round(current_price * (1 + projected_change / 100), 2)
 
-        extracted_entities = extract_entities_from_headlines(headlines, exclude_symbol=symbol)
+        try:
+            extracted_entities = extract_entities_from_headlines(headlines, exclude_symbol=symbol)
+        except Exception:
+            extracted_entities = []
+
         for ent in extracted_entities:
             peer = ent["symbol"]
             if not market_graph.has_edge(symbol, peer):
@@ -178,8 +193,8 @@ def analyze_asset(symbol: str):
             "graph_connections": connected_nodes,
             "recent_news": headlines
         }
-    except Exception as exc:
-        return {"error": f"Analysis error for {symbol}: {str(exc)}"}
+    except Exception:
+        return {"error": f"Server Traceback:\n{traceback.format_exc()}"}
 
 @app.post("/api/trade")
 def execute_demo_trade(order: TradeOrder):
