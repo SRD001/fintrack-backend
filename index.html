@@ -143,12 +143,7 @@
     document.getElementById("tradeQty").oninput = updateEstCost;
 
     function updateEstCost() {
-      if (!currentData) return;
-      const qty = Number(document.getElementById("tradeQty").value || 1);
-      document.getElementById("estCost").textContent = `Est. Cost: ₹${(currentData.current_price * qty).toFixed(2)}`;
-    }
-
-    async function analyzeSymbol(sym) {
+     async function analyzeSymbol(sym) {
       const btn = document.getElementById("analyzeBtn");
       const errBox = document.getElementById("errorBox");
       btn.textContent = "Analyzing...";
@@ -157,7 +152,11 @@
 
       try {
         const res = await fetch(`${API_BASE}/analyze/${sym.trim()}`);
-        const data = await res.json();
+        const rawText = await res.text();
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}: ${rawText.slice(0, 150)}`);
+        }
+        const data = JSON.parse(rawText);
         if (data.error) {
           errBox.textContent = data.error;
           errBox.classList.remove("hidden");
@@ -165,6 +164,13 @@
         } else {
           currentData = data;
           renderDashboard(data);
+        }
+      } catch (err) {
+        errBox.textContent = `Backend Error: ${err.message}`;
+        errBox.classList.remove("hidden");
+      }
+      btn.textContent = "Analyze Live";
+    }
         }
       } catch {
         errBox.textContent = "Cannot reach FastAPI backend server";
