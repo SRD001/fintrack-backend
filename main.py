@@ -1,19 +1,25 @@
+import os
+import urllib.parse
+from datetime import datetime, timedelta
+
+import feedparser
+import networkx as nx
+import nltk
+import yfinance as yf
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-import yfinance as yf
-import feedparser
-import nltk
-from nltk.sentiment.vader import SentimentIntensityAnalyzer
-import networkx as nx
-import urllib.parse
-from datetime import datetime, timedelta
 
+# Configure writable NLTK directory for Render cloud containers
+NLTK_DATA_DIR = "/tmp/nltk_data"
+os.makedirs(NLTK_DATA_DIR, exist_ok=True)
+nltk.data.path.append(NLTK_DATA_DIR)
+nltk.download("vader_lexicon", download_dir=NLTK_DATA_DIR, quiet=True)
+
+from nltk.sentiment.vader import SentimentIntensityAnalyzer
 from extractor import extract_entities_from_headlines
 from backtester import run_backtest_and_calibrate, MODEL_PARAMS
-
-nltk.download('vader_lexicon', quiet=True)
 
 app = FastAPI(title="FinTrack Predict & Graph API")
 
